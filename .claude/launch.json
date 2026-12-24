@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "iconos-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "ICONOS_TOKEN=demo ICONOS_DATA=\"${TMPDIR:-/tmp}/iconos-demo\" uv run iconos --demo --no-open --port 8765"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "windows-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd windows && ICONOS_TOKEN=demo cargo run -q -- --demo --no-open --port 8767"
+      ],
+      "port": 8767
+    }
+  ]
+}

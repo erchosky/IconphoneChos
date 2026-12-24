@@ -1,0 +1,18 @@
+[project]
+name = "iconos"
+version = "0.1.0"
+description = "Ordena la pantalla de inicio de un iPhone o iPad desde Windows o Mac"
+readme = "README.md"
+license = "LicenseRef-Proprietary"
+requires-python = ">=3.11"
+dependencies = []  # a propósito: ninguna biblioteca de terceros
+
+[project.scripts]
+iconos = "iconos.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

@@ -1,0 +1,19 @@
+# IconphoneChos para Windows. A propósito sin ninguna dependencia: solo la biblioteca estándar
+# de Rust y las funciones del propio sistema.
+[package]
+name = "iconos"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license-file = "../LICENSE"
+
+[[bin]]
+name = "IconphoneChos"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
