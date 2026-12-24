@@ -278,11 +278,13 @@ pub fn adopt(saved: &Saved, now: &Json, originals: &Originals, metrics: &Metrics
     // Lo que no cabe pasa a la página siguiente, como hace iOS
     let mut i = 0;
     while i < pages.len() {
-        let mut keep = pages[i].len();
-        while keep > 1 && used(&pages[i][..keep]) > room {
-            keep -= 1;
+        let mut extra = Vec::new();
+        while pages[i].len() > 1 {
+            match layout::spill(&pages[i], originals, metrics) {
+                Some(at) if at > 0 => extra.push(pages[i].remove(at)),
+                _ => break,
+            }
         }
-        let extra = pages[i].split_off(keep);
         if !extra.is_empty() {
             if i + 1 == pages.len() {
                 pages.push(Vec::new());

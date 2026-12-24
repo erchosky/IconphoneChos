@@ -139,6 +139,9 @@ impl Service {
         let screens = layout::split(&state?)?;
         let metrics = Metrics::from_device(&metrics.map_err(poisoned)??);
         let (model, originals) = layout::to_model(&screens, &installed.map_err(poisoned)??);
+        let pages = model.get("pages").map(Json::list).unwrap_or(&[]);
+        let as_read = pages.iter().map(|page| layout::signature(page.list())).collect();
+        let metrics = Metrics { as_read, ..metrics };
         let webs = layout::repeated_webs(&originals)
             .into_iter()
             .map(|(name, times)| object([("name", name.into()), ("times", (times as i64).into())]))
@@ -375,7 +378,11 @@ impl Service {
             return Ok(first.json());
         }
         // Si la copia tiene widgets ya quitados, se restaura todo lo demás
-        let current = layout::split(&self.device(serial)?.read_state()?)?;
+        // Si no se puede leer, vale lo ya averiguado: el aviso no se puede perder
+        let device = self.device(serial)?;
+        let Ok(current) = device.read_state().and_then(|s| layout::split(&s)) else {
+            return Ok(first.json());
+        };
         let lost = layout::widget_ids(&saved).difference(&layout::widget_ids(&current)).count();
         if lost == 0 {
             return Ok(first.json());
@@ -450,7 +457,8 @@ impl Service {
         let done = self.send_and_check(device.as_ref(), &data, &before)?;
         let mut outcome = Outcome { ok: done, backup, message: None, note: None };
         if !done {
-            let now = layout::split(&device.read_state()?)?;
+            // Si la conexión se ha caído no se puede leer, pero hay que intentar la vuelta atrás igual
+            let now = device.read_state().and_then(|s| layout::split(&s)).unwrap_or_else(|_| before.clone());
             let undo = layout::payload(&layout::recoverable(&before, &now, None), &installed);
             let message = if self.send_and_check(device.as_ref(), &undo, &before)? {
                 "El aparato no aceptó el cambio y se ha dejado como estaba."

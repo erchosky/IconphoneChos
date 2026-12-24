@@ -20,7 +20,9 @@ final class RandomTests: XCTestCase {
         let web: PList = ["displayIdentifier": "C", "displayName": "web", "webClipURL": "https://x"]
         let second: PList = ["bundleIdentifier": "a5", "displayIdentifier": "UUID", "displayName": "a5"]
         let folder: PList = ["displayName": "F", "listType": "folder", "iconLists": [Array(apps[43..<48])]]
-        let screens = Screens(dock: Array(apps[0..<3]), pages: [[widget] + apps[3..<19], Array(apps[19..<43]), [folder, web, second]])
+        let small: PList = ["displayIdentifier": "S", "iconType": "custom", "gridSize": "small"]
+        let large: PList = ["displayIdentifier": "L", "iconType": "custom", "gridSize": "large"]
+        let screens = Screens(dock: Array(apps[0..<3]), pages: [[widget] + apps[3..<19], Array(apps[19..<43]), [folder, web, second], [large, small]])
         let installed = Dictionary(uniqueKeysWithValues: (0..<60).map { ("a\($0)", AppInfo(name: "a\($0)")) })
         let snapshot = Layout.snapshot(screens, installed: installed)
         var metrics = Metrics(), dice = Seeded()

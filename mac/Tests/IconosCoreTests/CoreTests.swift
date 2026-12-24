@@ -119,4 +119,90 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(try service.restore(service.backups(device.serial)[0], on: device).ok)
         XCTAssertEqual(Layout.fingerprint(try Screens(state: device.readState())), original)
     }
+
+    func testWidgetsMustFitNotOnlyAddUp() throws {
+        func widget(_ id: String, _ size: String) -> PList { ["displayIdentifier": id, "iconType": "custom", "gridSize": size] }
+        let small = widget("s", "small")
+        let page = [app("a"), widget("m1", "medium"), widget("m2", "medium")]
+        let loaded = Layout.snapshot(Screens(dock: [], pages: [page, [small]]), installed: ["a": AppInfo(name: "a")])
+        // 21 casillas de 24, pero el pequeño ocuparía una séptima fila: se va a la siguiente
+        var editor = Editor(board: loaded.board, items: loaded.items, metrics: Metrics())
+        let moved = loaded.board.pages[1][0].id
+        editor.move([moved], to: .page(0))
+        XCTAssertEqual(editor.board.pages.map(\.count), [3, 1])
+
+        let odd = Layout.snapshot(Screens(dock: [], pages: [page + [small]]), installed: ["a": AppInfo(name: "a")])
+        XCTAssertThrowsError(try Layout.build(odd.board, odd.originals, Metrics()))
+        // tal como lo dio el aparato, se respeta
+        var metrics = Metrics()
+        metrics.asRead = Set(odd.board.pages.map { $0.map(\.id) })
+        XCTAssertNoThrow(try Layout.build(odd.board, odd.originals, metrics))
+    }
+
+    func testModelsHaveNames() {
+        XCTAssertEqual(Models.name("iPhone16,2"), "iPhone 15 Pro Max")
+        XCTAssertEqual(Models.name("iPad14,1"), "iPad mini (6.ª gen.)")
+        XCTAssertEqual(Models.name("iPad16,3"), "iPad Pro 11″ (M4)")
+        XCTAssertEqual(Models.name("iPad99,9"), "iPad99,9")
+    }
+
+    func testADroppedConnectionIsStillRolledBack() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let service = Service(folder: folder, pause: 0)
+        // seis intentos de comprobar y la lectura de antes de deshacer; luego vuelve
+        let device = Drops(lost: 7)
+        let original = Layout.fingerprint(try Screens(state: device.readState()))
+        let loaded = try service.load(device)
+        var board = loaded.snapshot.board
+        board.dock.reverse()
+        let outcome = try service.apply(board, loaded: loaded, to: device)
+        XCTAssertTrue(outcome.message.contains("como estaba"), outcome.message)
+        XCTAssertEqual(Layout.fingerprint(try Screens(state: device.readState())), original)
+    }
+
+    func testALostConnectionSaysWhereTheBackupIs() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let service = Service(folder: folder, pause: 0)
+        let device = Drops(lost: .max)
+        let loaded = try service.load(device)
+        var board = loaded.snapshot.board
+        board.dock.reverse()
+        let outcome = try service.apply(board, loaded: loaded, to: device)
+        XCTAssertTrue(outcome.message.contains("ATENCIÓN"), outcome.message)
+        XCTAssertEqual(device.writes, 2, "se intenta deshacer")
+        // restaurar con el mismo corte tampoco puede perder el aviso
+        device.writes = 0
+        let restored = try service.restore(service.backups(device.serial)[0], on: device)
+        XCTAssertTrue(restored.message.contains("ATENCIÓN"), restored.message)
+    }
+}
+
+/// Tras la primera escritura no se deja leer `lost` veces, como un Wi-Fi que se cae.
+private final class Drops: Device {
+    let inner = DemoDevice.all()[0]
+    var lost: Int
+    var writes = 0
+    init(lost: Int) { self.lost = lost }
+    var serial: String { inner.serial }
+    func info() throws -> DeviceInfo { try inner.info() }
+    func readState() throws -> [Any] {
+        if writes > 0, lost > 0 {
+            lost -= 1
+            throw IconosError("El aparato no responde")
+        }
+        return try inner.readState()
+    }
+    func metrics() throws -> Metrics { try inner.metrics() }
+    func installedApps() throws -> [String: AppInfo] { try inner.installedApps() }
+    func icon(_ bundle: String) -> Data? { nil }
+    func sizes() throws -> [String: AppSize] { try inner.sizes() }
+    func uninstall(_ bundle: String) throws { try inner.uninstall(bundle) }
+    func write(_ payload: PList) throws {
+        writes += 1
+        try inner.write(payload)
+    }
+    func enableWiFi() throws {}
+    func reset() {}
 }

@@ -70,7 +70,7 @@ class Service:
         model, originals = layout.to_model(state, installed)
         self.sessions[serial] = {
             "originals": originals,
-            "metrics": metrics,
+            "metrics": {**metrics, "asRead": {layout.signature(p) for p in model["pages"]}},
             "fingerprint": layout.fingerprint(state),
         }
         return {"device": await device.info(), "metrics": {**layout.DEFAULT_METRICS, **metrics}, "model": model}
@@ -124,7 +124,11 @@ class Service:
         if first["ok"]:
             return first
         # Si la copia tiene widgets ya quitados, se restaura todo lo demás
-        current = await self.device(serial).read_state()
+        # Si no se puede leer, vale lo ya averiguado: el aviso no se puede perder
+        try:
+            current = await self.device(serial).read_state()
+        except DeviceError:
+            return first
         lost = len(layout.widget_ids(saved) - layout.widget_ids(current))
         if not lost:
             return first
@@ -151,7 +155,11 @@ class Service:
             if await self._send_and_check(device, data, before):
                 self.sessions.pop(serial, None)
                 return {"ok": True, "backup": backup.name}
-            now = await device.read_state()
+            # Si la conexión se ha caído no se puede leer, pero hay que intentar la vuelta atrás igual
+            try:
+                now = await device.read_state()
+            except DeviceError:
+                now = before
             dock, pages = layout.split(layout.recoverable(before, now))
             undone = await self._send_and_check(device, layout.payload(dock, pages, installed), before)
             self.sessions.pop(serial, None)

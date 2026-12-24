@@ -9,6 +9,8 @@ import pytest
 
 from iconos import layout
 from iconos.demo import demo_devices
+from iconos.device import DeviceError
+from iconos.models import model_name
 from iconos.server import Server
 from iconos.service import Service
 
@@ -88,6 +90,24 @@ def test_page_capacity_follows_the_device():
         layout.build(model, originals, {**METRICS, "homeScreenIconColumns": 2, "homeScreenIconRows": 2})
 
 
+def test_widgets_must_fit_not_only_add_up():
+    items = [app("a"), *({"displayIdentifier": n, "iconType": "custom", "gridSize": g}
+                         for n, g in (("m1", "medium"), ("m2", "medium"), ("s", "small")))]
+    model, originals = layout.to_model([[], items], {"a": {"name": "a"}})
+    # 21 casillas de 24, pero el pequeño ocuparía una séptima fila
+    with pytest.raises(layout.LayoutError, match="demasiado llena"):
+        layout.build(model, originals, METRICS)
+    # tal como lo dio el aparato, se respeta
+    layout.build(model, originals, {**METRICS, "asRead": {layout.signature(model["pages"][0])}})
+
+
+def test_models_have_names():
+    assert model_name("iPhone16,2") == "iPhone 15 Pro Max"
+    assert model_name("iPad14,1") == "iPad mini (6.ª gen.)"
+    assert model_name("iPad16,3") == "iPad Pro 11″ (M4)"
+    assert model_name("iPad99,9") == "iPad99,9"
+
+
 def test_hiding_and_adding_from_library():
     model, originals = load()
     model["pages"][0].append(model["library"].pop())
@@ -132,6 +152,46 @@ def test_bad_write_is_rolled_back(tmp_path, monkeypatch):
         assert not result["ok"] and device.writes == 2
         assert await device.read_state() == before
         assert service.backups("x") == [result["backup"]]
+
+    asyncio.run(scenario())
+
+
+class Drops(type(demo_devices()[0])):
+    """Tras la primera escritura no se deja leer `lost` veces, como un Wi-Fi que se cae."""
+
+    writes = 0
+    lost = 0
+
+    async def read_state(self):
+        if self.writes and self.lost:
+            self.lost -= 1
+            raise DeviceError("El aparato no responde")
+        return await super().read_state()
+
+    async def write_state(self, data):
+        self.writes += 1
+        await super().write_state(data)
+
+
+# 7 = seis intentos de comprobar y la lectura de antes de deshacer; luego vuelve
+@pytest.mark.parametrize("lost, says", [(7, "como estaba"), (10**9, "ATENCIÓN")])
+def test_dropped_connection_is_still_rolled_back(tmp_path, monkeypatch, lost, says):
+    monkeypatch.setenv("ICONOS_DATA", str(tmp_path))
+
+    async def scenario():
+        service = Service(demo=True)
+        service.verify_pause = 0
+        device = Drops("x", "x", "iPhone", 4, 6, 4)
+        service.devices = {"x": device}
+        model = (await service.load("x"))["model"]
+        model["dock"].reverse()
+        device.lost = lost
+        result = await service.apply("x", model)
+        assert says in result["message"] and device.writes == 2
+        # restaurar con el mismo corte tampoco puede perder el aviso
+        device.writes, device.lost = 0, lost
+        restored = await service.restore("x", service.backups("x")[0])
+        assert restored["ok"] or says in restored["message"]
 
     asyncio.run(scenario())
 

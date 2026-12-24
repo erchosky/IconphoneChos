@@ -21,28 +21,17 @@ struct Spot: Identifiable, Equatable {
     var id: String { entry.id }
 }
 
-/// Reparte iconos y widgets en una rejilla llenando huecos, como iOS.
+/// Coloca en pantalla iconos y widgets según el reparto de `Layout.positions`.
 func pack(_ entries: [Entry], place: Place, columns: Int, editor: Editor, unit: Unit, origin: CGPoint) -> [Spot] {
-    var taken = Set<Int>()
-    var firstFree = 0
-    return entries.map { entry in
-        var w = 1, h = 1
-        if case .item(let key) = entry, let item = editor.items[key] { (w, h) = (min(item.width, columns), item.height) }
-        var index = firstFree
-        while true {
-            let x = index % columns, y = index / columns
-            if x + w <= columns {
-                let wanted = (0..<h).flatMap { dy in (0..<w).map { (y + dy) * columns + x + $0 } }
-                if wanted.allSatisfy({ !taken.contains($0) }) {
-                    taken.formUnion(wanted)
-                    while taken.contains(firstFree) { firstFree += 1 }
-                    let rect = CGRect(x: origin.x + CGFloat(x) * unit.cell.width, y: origin.y + CGFloat(y) * unit.cell.height,
-                                      width: CGFloat(w) * unit.cell.width, height: CGFloat(h) * unit.cell.height)
-                    return Spot(entry: entry, place: place, rect: rect)
-                }
-            }
-            index += 1
-        }
+    let sizes: [(Int, Int)] = entries.map { entry in
+        if case .item(let key) = entry, let item = editor.items[key] { return (min(item.width, columns), item.height) }
+        return (1, 1)
+    }
+    return zip(entries, zip(Layout.positions(sizes, columns: columns), sizes)).map { entry, placed in
+        let ((x, y), (w, h)) = placed
+        let rect = CGRect(x: origin.x + CGFloat(x) * unit.cell.width, y: origin.y + CGFloat(y) * unit.cell.height,
+                          width: CGFloat(w) * unit.cell.width, height: CGFloat(h) * unit.cell.height)
+        return Spot(entry: entry, place: place, rect: rect)
     }
 }
 

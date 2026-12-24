@@ -20,8 +20,18 @@ public struct Metrics: Equatable {
     public var folderColumns = 3, folderRows = 3, folderMaxPages = 15
     public var pageCapacity: Int { columns * rows }
     public var folderCapacity: Int { folderColumns * folderRows }
+    /// Las páginas tal como las dio el aparato: caben seguro, aunque nuestro reparto diga otra cosa.
+    public var asRead: Set<[String]> = []
 
     public init() {}
+
+    /// El primero que se sale de la página, o nada si caben todos. Contar casillas no basta: un widget
+    /// puede no encajar en los huecos que quedan.
+    public func spill(_ ids: [String], _ sizes: [(Int, Int)]) -> Int? {
+        if asRead.contains(ids) { return nil }
+        return zip(Layout.positions(sizes, columns: columns), sizes).enumerated()
+            .first { $0.element.0.y + $0.element.1.1 > rows }?.offset
+    }
 
     public init(_ raw: PList) {
         func value(_ key: String, _ fallback: Int) -> Int {
@@ -149,6 +159,30 @@ public enum Layout {
         return found
     }
 
+    // MARK: rejilla
+
+    /// Casilla de cada elemento, en orden y rellenando huecos. Es lo que se dibuja y lo que se comprueba.
+    public static func positions(_ sizes: [(Int, Int)], columns: Int) -> [(x: Int, y: Int)] {
+        var taken = Set<Int>()
+        var firstFree = 0
+        return sizes.map { size in
+            let w = min(size.0, columns), h = size.1
+            var index = firstFree
+            while true {
+                let x = index % columns, y = index / columns
+                if x + w <= columns {
+                    let wanted = (0..<h).flatMap { dy in (0..<w).map { (y + dy) * columns + x + $0 } }
+                    if wanted.allSatisfy({ !taken.contains($0) }) {
+                        taken.formUnion(wanted)
+                        while taken.contains(firstFree) { firstFree += 1 }
+                        return (x, y)
+                    }
+                }
+                index += 1
+            }
+        }
+    }
+
     // MARK: del aparato al editor
 
     public static func snapshot(_ screens: Screens, installed: [String: AppInfo]) -> Snapshot {
@@ -252,9 +286,9 @@ public enum Layout {
         if dock.count > metrics.dockMax { throw IconosError("El Dock tiene demasiados iconos.") }
         if dock.contains(where: { kind($0) == .widget }) { throw IconosError("Los widgets no pueden ir en el Dock.") }
 
-        let pages = try board.pages.filter { !$0.isEmpty }.map { try $0.map(convert) }
-        for (index, page) in pages.enumerated()
-        where page.reduce(0, { $0 + size($1).0 * size($1).1 }) > metrics.pageCapacity {
+        let wanted = board.pages.filter { !$0.isEmpty }
+        let pages = try wanted.map { try $0.map(convert) }
+        for (index, page) in pages.enumerated() where metrics.spill(wanted[index].map(\.id), page.map(size)) != nil {
             throw IconosError("La página \(index + 1) está demasiado llena.")
         }
         if pages.count > metrics.maxPages { throw IconosError("Hay \(pages.count) páginas y el aparato admite \(metrics.maxPages). Junta algunas y vuelve a aplicar.") }

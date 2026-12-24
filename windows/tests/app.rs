@@ -632,3 +632,127 @@ fn a_missing_apple_service_is_recognised_by_the_interface() {
     assert_eq!(failure.get("code").unwrap().str(), Some("no-service"));
     assert!(iconos::server::failure("otra cosa").get("code").is_none());
 }
+
+#[test]
+fn widgets_must_fit_not_only_add_up() {
+    let widget = |id: &str, size: &str| {
+        dict([("displayIdentifier", id.into()), ("iconType", "custom".into()), ("gridSize", size.into())])
+    };
+    let items = vec![app("a", "a"), widget("m1", "medium"), widget("m2", "medium"), widget("s", "small")];
+    let screens = layout::split(&list(vec![list(vec![]), list(items)])).unwrap();
+    let installed: Installed =
+        [("a".to_string(), AppInfo { name: "a".into(), hidden: false, removable: true })].into();
+    let (model, originals) = layout::to_model(&screens, &installed);
+    // 21 casillas de 24, pero el pequeño ocuparía una séptima fila
+    assert!(layout::build(&model, &originals, &Metrics::default()).unwrap_err().contains("demasiado llena"));
+    // tal como lo dio el aparato, se respeta
+    let page = &model.get("pages").unwrap().list()[0];
+    let as_read = [layout::signature(page.list())].into();
+    assert!(layout::build(&model, &originals, &Metrics { as_read, ..Metrics::default() }).is_ok());
+}
+
+#[test]
+fn models_have_names() {
+    use iconos::models::name;
+    assert_eq!(name(Some("iPhone16,2")), "iPhone 15 Pro Max");
+    assert_eq!(name(Some("iPad14,1")), "iPad mini (6.ª gen.)");
+    assert_eq!(name(Some("iPad16,3")), "iPad Pro 11″ (M4)");
+    assert_eq!(name(Some("iPad99,9")), "iPad99,9");
+}
+
+// ---------------------------------------------------------------- la conexión se corta al escribir
+
+/// Tras la primera escritura no se deja leer `lost` veces, como un Wi-Fi que se cae.
+struct Drops {
+    inner: DemoDevice,
+    lost: std::sync::atomic::AtomicUsize,
+}
+
+impl Drops {
+    fn new(lost: usize) -> Arc<Drops> {
+        let inner = DemoDevice::new("x", "x", "iPhone", 4, 6, 4);
+        Arc::new(Drops { inner, lost: lost.into() })
+    }
+}
+
+impl Device for Drops {
+    fn serial(&self) -> String {
+        self.inner.serial()
+    }
+    fn wifi(&self) -> bool {
+        true
+    }
+    fn info(&self) -> iconos::Result<iconos::device::Info> {
+        self.inner.info()
+    }
+    fn read_state(&self) -> iconos::Result<Value> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let written = *self.inner.writes.lock().unwrap() > 0;
+        let left = self.lost.load(SeqCst);
+        if written && left > 0 {
+            self.lost.store(left - 1, SeqCst);
+            return Err("El aparato no responde".into());
+        }
+        self.inner.read_state()
+    }
+    fn metrics(&self) -> iconos::Result<plist::Dict> {
+        self.inner.metrics()
+    }
+    fn installed_apps(&self) -> iconos::Result<Installed> {
+        self.inner.installed_apps()
+    }
+    fn icon(&self, bundle: &str) -> Option<Vec<u8>> {
+        self.inner.icon(bundle)
+    }
+    fn sizes(&self) -> iconos::Result<Vec<iconos::device::AppSize>> {
+        self.inner.sizes()
+    }
+    fn uninstall(&self, bundle: &str) -> iconos::Result<()> {
+        self.inner.uninstall(bundle)
+    }
+    fn write_state(&self, payload: &Value) -> iconos::Result<()> {
+        self.inner.write_state(payload)
+    }
+    fn enable_wifi(&self) -> iconos::Result<()> {
+        Ok(())
+    }
+    fn reset(&self) {}
+}
+
+fn apply_reversing_dock(service: &Service) -> Json {
+    let loaded = service.load("x").unwrap();
+    let mut model = loaded.get("model").unwrap().clone();
+    part(&mut model, "dock").reverse();
+    service.apply("x", &model).unwrap()
+}
+
+#[test]
+fn a_dropped_connection_is_still_rolled_back() {
+    // seis intentos de comprobar y la lectura de antes de deshacer; luego vuelve
+    let folder = temporary("corte-corto");
+    let service = Service::new(true, folder.clone());
+    let device = Drops::new(7);
+    let before = device.read_state().unwrap();
+    service.add_device(device.clone());
+    let result = apply_reversing_dock(&service);
+    assert!(result.text().contains("como estaba"), "{}", result.text());
+    assert_eq!(device.read_state().unwrap(), before);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_lost_connection_says_where_the_backup_is() {
+    let folder = temporary("corte");
+    let service = Service::new(true, folder.clone());
+    let device = Drops::new(usize::MAX);
+    service.add_device(device.clone());
+    let result = apply_reversing_dock(&service);
+    assert!(result.text().contains("ATENCIÓN"), "{}", result.text());
+    assert_eq!(*device.inner.writes.lock().unwrap(), 2, "se intenta deshacer");
+    assert_eq!(service.backups("x").len(), 1);
+    // restaurar con el mismo corte tampoco puede perder el aviso
+    *device.inner.writes.lock().unwrap() = 0;
+    let restored = service.restore("x", &service.backups("x")[0]).unwrap();
+    assert!(restored.text().contains("ATENCIÓN"), "{}", restored.text());
+    std::fs::remove_dir_all(folder).unwrap();
+}

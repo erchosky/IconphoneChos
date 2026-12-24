@@ -145,6 +145,26 @@ test("las apps nuevas van con las de su clase", () => {
   assert.deepEqual(ed.folder("u-Ocio").pages, [["o1", "o2", "nueva-o"]]);
 });
 
+test("una página con widgets se mide por cómo encajan, no por casillas", () => {
+  const sizes = { m1: { w: 4, h: 2 }, m2: { w: 4, h: 2 }, s: { w: 2, h: 2 } };
+  const build = (pages) => {
+    const ed = editor([], pages);
+    for (const [id, size] of Object.entries(sizes)) Object.assign(ed.items[id], { kind: "widget", ...size });
+    return ed;
+  };
+  // 21 casillas de 24, pero el pequeño ocuparía una séptima fila
+  const ed = build([["a", "m1", "m2"], ["s"]]);
+  assert.equal(ed.move(["s"], { type: "page", i: 0 }), null);
+  assert.deepEqual(ed.model.pages, [["a", "m1", "m2"], ["s"]]);
+  // lo que el aparato ya enseñaba así se respeta, y deja de valer en cuanto se toca
+  const odd = build([["a", "m1", "m2", "s"], ["b"]]);
+  odd.rememberPages();
+  assert.equal(odd.move(["b"], { type: "library" }), null);
+  assert.deepEqual(odd.model.pages[0], ["a", "m1", "m2", "s"]);
+  assert.equal(odd.move(["m1"], { type: "page", i: 0 }), null);
+  assert.deepEqual(odd.model.pages.filter((p) => p.length), [["a", "m2", "s"], ["m1"]]);
+});
+
 test("miles de cambios al azar no pierden, repiten ni desbordan nada", () => {
   let seed = 7;
   const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; }, pick = (list) => list[random(list.length)];
@@ -152,6 +172,9 @@ test("miles de cambios al azar no pierden, repiten ni desbordan nada", () => {
     const apps = Array.from({ length: 60 }, (_, i) => "a" + i);
     const ed = editor(apps.slice(0, 3), [["W", ...apps.slice(3, 19)], apps.slice(19, 43), [folder("F", ...apps.slice(43, 48)), "web"]], apps.slice(48), { homeScreenIconMaxPages: 40 });
     Object.assign(ed.items.a50, { kind: "extra", bundle: "a5" });
+    Object.assign(ed.items.a20, { kind: "widget", w: 2, h: 2 });
+    Object.assign(ed.items.a30, { kind: "widget", w: 4, h: 4 });
+    ed.overflow(ed.model.pages, 0);
     const before = everything(ed);
     let last = "";
     for (let step = 0; step < 40; step++) {
@@ -166,7 +189,7 @@ test("miles de cambios al azar no pierden, repiten ni desbordan nada", () => {
       last = `vuelta ${round}, paso ${step}, acción ${act}, ${JSON.stringify(ids)}`;
       assert.deepEqual(everything(ed), before, last);
       assert.ok(ed.model.dock.length <= ed.dockMax, "Dock: " + last);
-      for (const p of ed.model.pages) assert.ok(ed.used(p) <= ed.capacity, "página: " + last);
+      for (const p of ed.model.pages) assert.ok(ed.spill(p) === -1, "página: " + last);
       for (const x of ed.folders()) { assert.ok(x.pages.length && x.pages.every((p) => p.length && p.length <= ed.folderCapacity), "carpeta: " + last); }
     }
   }

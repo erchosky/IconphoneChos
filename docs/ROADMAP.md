@@ -53,7 +53,9 @@
 2. Ocultar a la Biblioteca, traer apps desde ella y quitar un widget en un aparato real.
 3. Windows: arranque, botón de la Tienda, detección del aparato y Wi-Fi. Mirar también si «Dispositivos Apple»
    tiene que estar abierto para que responda el servicio (puerto 27015); si es así, añadir un botón para abrirlo.
-4. iPad real (rejilla apaisada, widgets extragrandes, Dock grande).
+4. iPad real (rejilla apaisada, widgets extragrandes, Dock grande). Y en cualquier aparato, si iOS reparte los widgets
+   como la app: en orden y rellenando huecos (`positions` / `Layout.positions`). Con eso se decide qué cabe en una página;
+   las que vienen así del aparato se aceptan siempre.
 5. iPhone 11 y otros con iOS 26 o anterior.
 6. Motor propio por **cable**, y en un ordenador recién autorizado.
 7. «Activar Wi-Fi» desde la app.

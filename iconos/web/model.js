@@ -70,11 +70,27 @@ const Model = (() => {
       for (const c of this.containers()) for (let i = c.list.length - 1; i >= 0; i--) if (gone.has(c.list[i])) c.list.splice(i, 1);
     }
 
-    /// Lo que no cabe pasa a la página siguiente, como hace iOS.
-    overflow(pages, capacity, from) {
+    /// Lo que identifica una página (una carpeta vale por la clave que tenía en el aparato).
+    signature(page) { return page.map((e) => (isFolder(e) ? e.folder || "" : e)).join("|"); }
+
+    /// Las páginas tal como las dio el aparato caben seguro, aunque nuestro reparto diga otra cosa.
+    rememberPages() {
+      this.metrics = { ...this.metrics, asRead: new Set(this.model.pages.map((p) => this.signature(p))) };
+    }
+
+    /// El primero que se sale de la página, o -1 si caben todos. Contar casillas no basta: un widget
+    /// puede no encajar en los huecos que quedan.
+    spill(page) {
+      if (this.metrics.asRead?.has(this.signature(page))) return -1;
+      const rows = this.metrics.homeScreenIconRows;
+      return this.pack(page, this.metrics.homeScreenIconColumns).findIndex((c) => c.y + c.h > rows);
+    }
+
+    /// Lo que no cabe pasa a la página siguiente, como hace iOS. `spill` dice cuál es el primero que sobra.
+    overflow(pages, from, spill = (page) => this.spill(page)) {
       for (let i = from; i < pages.length; i++) {
         const extra = [];
-        while (this.used(pages[i]) > capacity && pages[i].length > 1) extra.unshift(pages[i].pop());
+        for (let at; pages[i].length > 1 && (at = spill(pages[i])) > 0; ) extra.push(...pages[i].splice(at, 1));
         if (!extra.length) continue;
         if (!pages[i + 1]) pages.push([]);
         pages[i + 1].unshift(...extra);
@@ -108,8 +124,9 @@ const Model = (() => {
       const list = { dock, library, page: pages[target.i], folder: folder?.pages[target.i] }[target.type];
       const at = before === null ? -1 : list.findIndex((e) => idOf(e) === before);
       list.splice(at < 0 ? list.length : at, 0, ...entries);
-      if (target.type === "page") this.overflow(pages, this.capacity, target.i);
-      if (folder) this.overflow(folder.pages, this.folderCapacity, target.i);
+      if (folder) this.overflow(folder.pages, target.i, (p) => (p.length > this.folderCapacity ? this.folderCapacity : -1));
+      // También la página de origen: al sacar un icono, un widget puede dejar de encajar
+      this.overflow(pages, 0);
       this.prune(open);
       return null;
     }
@@ -130,7 +147,7 @@ const Model = (() => {
       const folder = { uid: newId(), folder: null, name: "Nueva carpeta", pages: this.chunks(ids) };
       while (pages.length <= home) pages.push([]);
       pages[home].splice(Math.min(anchor, pages[home].length), 0, folder);
-      this.overflow(pages, this.capacity, home);
+      this.overflow(pages, 0);
       this.prune();
       return folder.uid;
     }
@@ -187,6 +204,7 @@ const Model = (() => {
       result.splice(which.at(-1) + 1, 0, ...extra);
       const full = result.filter((p, i) => p.length || !which.includes(i));
       if (full.length > this.metrics.homeScreenIconMaxPages) return "Así harían falta más páginas de las que admite el aparato.";
+      this.overflow(full, 0);  // los widgets suben arriba: por si así no encajan
       this.model.pages = full;
       return null;
     }

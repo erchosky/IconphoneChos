@@ -132,6 +132,7 @@ async function load(id) {
     const wrap = (e) => (typeof e === "string" ? e : folderOf(e, newId()));
     const { dock, pages, library, items } = data.model;
     ed = new Editor({ dock: dock.map(wrap), pages: pages.map((p) => p.map(wrap)), library }, items, data.metrics);
+    ed.rememberPages();
     base = ed.copy();
     news = new Set(data.new); webs = data.webs || [];
   });

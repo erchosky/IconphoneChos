@@ -34,8 +34,10 @@ public final class Service {
         let state = Result { try Screens(state: device.readState()) }
         group.wait()
         let screens = try state.get()
-        return Loaded(info: try device.info(), metrics: try measured!.get(),
-                      snapshot: Layout.snapshot(screens, installed: try installed!.get()),
+        let snapshot = Layout.snapshot(screens, installed: try installed!.get())
+        var metrics = try measured!.get()
+        metrics.asRead = Set(snapshot.board.pages.map { $0.map(\.id) })
+        return Loaded(info: try device.info(), metrics: metrics, snapshot: snapshot,
                       fingerprint: Layout.fingerprint(screens))
     }
 
@@ -89,7 +91,8 @@ public final class Service {
         let first = try write(to: device) { _, _ in possible }
         if first.ok { return gone == 0 ? first : Outcome(ok: true, message: "Restaurado." + note) }
         // Si la copia tiene widgets ya quitados, se restaura todo lo demás
-        let current = try Screens(state: device.readState())
+        // Si no se puede leer, vale lo ya averiguado: el aviso no se puede perder
+        guard let current = try? Screens(state: device.readState()) else { return first }
         let lost = Layout.widgetIDs(saved).subtracting(Layout.widgetIDs(current)).count
         if lost == 0 { return first }
         let second = try write(to: device) { current, _ in Layout.recoverable(saved, current: current, installed: installed) }

@@ -156,6 +156,7 @@ public extension Editor {
         result = result.enumerated().filter { !$0.element.isEmpty || !pages.contains($0.offset) }.map(\.element)
         if result.count > metrics.maxPages { throw IconosError("Así harían falta más páginas de las que admite el aparato.") }
         board.pages = result
+        overflow(from: 0)  // los widgets suben arriba: por si así no encajan
     }
 
     private func chunks<S: Sequence>(_ ids: S) -> [[String]] where S.Element == String {

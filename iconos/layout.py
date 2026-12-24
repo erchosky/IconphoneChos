@@ -82,6 +82,31 @@ def cells(item: dict) -> tuple[int, int]:
     return WIDGET_SIZES.get(str(item.get("gridSize", "small")).lower(), (2, 2))
 
 
+def positions(sizes: list[tuple[int, int]], columns: int) -> list[tuple[int, int]]:
+    """Casilla (columna, fila) de cada elemento, en orden y rellenando huecos, como se dibuja."""
+    taken: set[int] = set()
+    found = []
+    free = 0
+    for width, height in sizes:
+        width, index = min(width, columns), free
+        while True:
+            x, y = index % columns, index // columns
+            wanted = {(y + dy) * columns + x + dx for dy in range(height) for dx in range(width)}
+            if x + width <= columns and not wanted & taken:
+                break
+            index += 1
+        taken |= wanted
+        while free in taken:
+            free += 1
+        found.append((x, y))
+    return found
+
+
+def signature(page: list) -> tuple:
+    """Las claves de una página del editor, para reconocerla (una carpeta vale por la suya)."""
+    return tuple((e.get("folder") or "") if isinstance(e, dict) else e for e in page)
+
+
 def shown_bundles(dock: list, pages: list[list]) -> set[str]:
     found: set[str] = set()
 
@@ -219,9 +244,14 @@ def build(layout: dict, originals: dict[str, dict], metrics: dict) -> tuple[list
     if any(kind(i) == "widget" for i in dock):
         raise LayoutError("Los widgets no pueden ir en el Dock")
 
-    pages = [[entry(v) for v in page] for page in layout.get("pages") or [] if page]
-    for number, page in enumerate(pages, 1):
-        if sum(cells(i)[0] * cells(i)[1] for i in page) > columns * rows:
+    wanted = [page for page in layout.get("pages") or [] if page]
+    pages = [[entry(v) for v in page] for page in wanted]
+    for number, (keys, page) in enumerate(zip(wanted, pages), 1):
+        # Las que vienen así del aparato caben seguro. En las demás no basta con contar casillas.
+        if signature(keys) in metrics.get("asRead", ()):
+            continue
+        sizes = [cells(i) for i in page]
+        if any(y + h > rows for (_, y), (_, h) in zip(positions(sizes, columns), sizes)):
             raise LayoutError(f"La página {number} está demasiado llena")
     if len(pages) > (most := metric(metrics, "homeScreenIconMaxPages")):
         raise LayoutError(f"Hay {len(pages)} páginas y el aparato admite {most}. Junta algunas y vuelve a aplicar.")

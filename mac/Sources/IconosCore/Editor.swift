@@ -137,13 +137,20 @@ public struct Editor {
         for i in board.pages.indices { clean(&board.pages[i]) }
     }
 
+    private func spill(_ page: [Entry]) -> Int? {
+        metrics.spill(page.map(\.id), page.map { entry in
+            guard case .item(let key) = entry, let item = items[key] else { return (1, 1) }
+            return (item.width, item.height)
+        })
+    }
+
     /// Lo que no cabe pasa a la página siguiente, como hace iOS.
     mutating func overflow(from start: Int) {
         var i = start
         while i < board.pages.count {
             var extra: [Entry] = []
-            while used(board.pages[i]) > metrics.pageCapacity && board.pages[i].count > 1 {
-                extra.insert(board.pages[i].removeLast(), at: 0)
+            while board.pages[i].count > 1, let at = spill(board.pages[i]), at > 0 {
+                extra.append(board.pages[i].remove(at: at))
             }
             if !extra.isEmpty {
                 if i + 1 == board.pages.count { board.pages.append([]) }
@@ -194,7 +201,6 @@ public struct Editor {
         case .page(let i):
             while board.pages.count <= i { board.pages.append([]) }
             insert(&board.pages[i])
-            overflow(from: i)
         case .folder(let id, let i):
             update(folder: id) { folder in
                 var list = folder.pages[i].map { Entry.item($0) }
@@ -203,6 +209,8 @@ public struct Editor {
             }
             overflowFolder(id)
         }
+        // También la página de origen: al sacar un icono, un widget puede dejar de encajar
+        overflow(from: 0)
         prune(keeping: open)
         return nil
     }
@@ -232,7 +240,7 @@ public struct Editor {
         let folder = Folder(id: "new\(folderCounter)", key: nil, name: "Nueva carpeta", pages: pages)
         while board.pages.count <= home { board.pages.append([]) }
         board.pages[home].insert(.folder(folder), at: min(anchor ?? board.pages[home].count, board.pages[home].count))
-        overflow(from: home)
+        overflow(from: 0)
         prune()
         return folder.id
     }

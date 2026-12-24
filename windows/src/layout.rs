@@ -40,11 +40,22 @@ pub struct Metrics {
     pub folder_columns: usize,
     pub folder_rows: usize,
     pub folder_pages: usize,
+    /// Las páginas tal como las dio el aparato: caben seguro, aunque nuestro reparto diga otra cosa.
+    pub as_read: HashSet<Vec<String>>,
 }
 
 impl Default for Metrics {
     fn default() -> Self {
-        Metrics { columns: 4, rows: 6, dock: 4, pages: 15, folder_columns: 3, folder_rows: 3, folder_pages: 15 }
+        Metrics {
+            columns: 4,
+            rows: 6,
+            dock: 4,
+            pages: 15,
+            folder_columns: 3,
+            folder_rows: 3,
+            folder_pages: 15,
+            as_read: HashSet::new(),
+        }
     }
 }
 
@@ -218,6 +229,51 @@ pub fn shown_bundles(screens: &Screens) -> HashSet<String> {
     walk(&screens.dock, &mut found);
     screens.pages.iter().for_each(|page| walk(page, &mut found));
     found
+}
+
+// ---------------------------------------------------------------- rejilla
+
+/// Casilla (columna, fila) de cada elemento, en orden y rellenando huecos, como se dibuja.
+pub fn positions(sizes: &[(usize, usize)], columns: usize) -> Vec<(usize, usize)> {
+    let mut taken: HashSet<usize> = HashSet::new();
+    let mut free = 0;
+    sizes
+        .iter()
+        .map(|&(w, h)| {
+            let w = w.min(columns);
+            let mut index = free;
+            loop {
+                let (x, y) = (index % columns, index / columns);
+                let wanted = || (0..h).flat_map(move |dy| (0..w).map(move |dx| (y + dy) * columns + x + dx));
+                if x + w <= columns && wanted().all(|c| !taken.contains(&c)) {
+                    taken.extend(wanted());
+                    while taken.contains(&free) {
+                        free += 1;
+                    }
+                    return (x, y);
+                }
+                index += 1;
+            }
+        })
+        .collect()
+}
+
+/// Las claves de una página del editor, para reconocerla (una carpeta vale por la suya).
+pub fn signature(page: &[Json]) -> Vec<String> {
+    let key = |e: &Json| e.str().or_else(|| e.get("folder").and_then(Json::str)).unwrap_or("").to_string();
+    page.iter().map(key).collect()
+}
+
+/// El primero que se sale de la página, o nada si caben todos. Contar casillas no basta: un widget
+/// puede no encajar en los huecos que quedan.
+pub fn spill(page: &[Json], originals: &Originals, metrics: &Metrics) -> Option<usize> {
+    if metrics.as_read.contains(&signature(page)) {
+        return None;
+    }
+    let size = |e: &Json| e.str().and_then(|k| originals.get(k)).map_or((1, 1), cells);
+    let sizes: Vec<_> = page.iter().map(size).collect();
+    let placed = positions(&sizes, metrics.columns);
+    placed.iter().zip(&sizes).position(|(at, size)| at.1 + size.1 > metrics.rows)
 }
 
 // ---------------------------------------------------------------- del aparato al editor
@@ -428,8 +484,9 @@ pub fn build(wanted: &Json, originals: &Originals, metrics: &Metrics) -> Result<
             pages.push(page.list().iter().map(|v| b.entry(v)).collect::<Result<_>>()?);
         }
     }
-    for (number, page) in pages.iter().enumerate() {
-        if page.iter().map(|i| cells(i).0 * cells(i).1).sum::<usize>() > metrics.columns * metrics.rows {
+    let filled = part("pages").iter().filter(|p| !p.list().is_empty());
+    for (number, page) in filled.enumerate() {
+        if spill(page.list(), originals, metrics).is_some() {
             return err(format!("La página {} está demasiado llena", number + 1));
         }
     }
