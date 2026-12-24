@@ -1,6 +1,6 @@
 [project]
 name = "iconos"
-version = "0.1.0"
+version = "0.1.1"
 description = "Ordena la pantalla de inicio de un iPhone o iPad desde Windows o Mac"
 readme = "README.md"
 license = "LicenseRef-Proprietary"

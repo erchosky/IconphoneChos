@@ -29,7 +29,7 @@
   compartir, aviso de huecos, restaurar sin las apps ya desinstaladas y traer los datos de la carpeta antigua
   «Iconos». Comprobado en un Mac con aparatos de mentira; una plantilla de cada versión se abre en la otra; y los
   tamaños, leyendo el iPhone real (195 de 195, 27,5 s). 25 pruebas de Rust y 15 de la interfaz.
-- El `.exe` está publicado en GitHub como versión de prueba `v0.1.0` (no va dentro del repositorio).
+- El `.exe` está publicado en GitHub como versión de prueba `v0.1.1` (no va dentro del repositorio).
 - El `.exe` de `windows/` se montó el 24/12/2026 e incluye todo lo anterior, el botón de abajo y el repaso de diseño ([DESIGN](DESIGN.md)). **Si cambia `windows/src/` o
   `iconos/web/`, hay que volver a montarlo**: la interfaz va dentro.
 - `IconphoneChos.exe` (x86-64, sin DLL aparte) compila, pero **nunca se ha ejecutado**. El
