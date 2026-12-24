@@ -34,7 +34,8 @@ No se instala nada en el iPhone ni hace falta jailbreak.
 anterior en Python (`iconos/`): `run.bat` la usa si no encuentra `windows\IconphoneChos.exe`, y para ella
 hace falta Python 3.11 o más.
 
-El `.exe` no está en el repositorio. Para montarlo en Windows, con [Rust](https://rustup.rs) instalado:
+**Descarga para Windows:** en [Releases](https://github.com/erchosky/IconphoneChos/releases) hay una versión de
+prueba, sin firmar y todavía sin probar en un PC. Para montar el `.exe` en Windows por tu cuenta, con [Rust](https://rustup.rs) instalado:
 `cd windows` y `cargo build --release`; después `run.bat` lo encuentra solo. Desde un Mac, ver
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
